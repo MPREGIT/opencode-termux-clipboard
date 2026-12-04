@@ -1,0 +1,39 @@
+{
+  "name": "opencode-termux-clipboard",
+  "version": "0.1.0",
+  "description": "Verified native Termux clipboard writing with a conservative OSC 52 fallback policy and safe OpenCode integration.",
+  "type": "module",
+  "license": "MIT",
+  "author": "MPREGIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MPREGIT/opencode-termux-clipboard.git"
+  },
+  "exports": {
+    ".": "./src/clipboard-termux.ts"
+  },
+  "bin": {
+    "opencode-termux-clipboard": "./scripts/patch-opencode.ts"
+  },
+  "files": [
+    "src/",
+    "scripts/",
+    "docs/",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "test:core": "bun test test/clipboard-termux.test.ts",
+    "test:integration": "bun test test/patch-opencode.test.ts",
+    "patch": "bun run scripts/patch-opencode.ts"
+  },
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "packageManager": "bun@1.4.4",
+  "sideEffects": false
+}
