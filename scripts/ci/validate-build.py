@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -19,15 +20,44 @@ def git_head(root: Path) -> str:
     return subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
 
 
-def walk_files(root: Path) -> dict[str, Path]:
+def walk_files(root: Path) -> dict[str, tuple[str, str]]:
+    root = root.resolve()
     result = {}
     for path in root.rglob("*"):
         if ".git" in path.parts:
             continue
-        require(not path.is_symlink(), f"Unexpected source symlink: {path}")
-        if path.is_file():
-            result[path.relative_to(root).as_posix()] = path
+        relative = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            target = os.readlink(path)
+            require(not os.path.isabs(target), f"Absolute source symlink target rejected: {relative} -> {target}")
+            resolved = (path.parent / target).resolve()
+            require(
+                (resolved == root or root in resolved.parents) and resolved.exists(),
+                f"Source symlink escapes the source root or is broken: {relative} -> {target}",
+            )
+            result[relative] = ("symlink", target)
+        elif path.is_dir():
+            result[relative] = ("directory", "")
+        elif path.is_file():
+            result[relative] = ("file", digest(path))
+        else:
+            raise SystemExit(f"Unsupported special source entry: {path}")
     return result
+
+
+def compare_source_trees(archive_tree: Path, git_tree: Path) -> int:
+    archive_files = walk_files(archive_tree)
+    git_files = walk_files(git_tree)
+    require(archive_files.keys() == git_files.keys(), "Archive and Git source file inventories differ")
+    for relative in archive_files:
+        archive_kind, archive_value = archive_files[relative]
+        git_kind, git_value = git_files[relative]
+        require(archive_kind == git_kind, f"Archive/Git entry type mismatch: {relative}")
+        if archive_kind == "symlink":
+            require(archive_value == git_value, f"Archive/Git symlink target mismatch: {relative}")
+        elif archive_kind == "file":
+            require(archive_value == git_value, f"Archive/Git content mismatch: {relative}")
+    return len(archive_files)
 
 
 def parse_workflow(workflow: Path, bun: str) -> dict:
@@ -179,12 +209,8 @@ def source(archive: Path, archive_tree: Path, git_tree: Path) -> None:
     require(git_head(git_tree) == PINS["openCode"]["commit"], "OpenCode Git revision mismatch")
     adapter = git_tree / "packages/tui/src/clipboard.ts"
     require(digest(adapter) == PINS["openCode"]["pristineAdapterSha256"], "OpenCode adapter is not pristine")
-    archive_files = walk_files(archive_tree)
-    git_files = walk_files(git_tree)
-    require(archive_files.keys() == git_files.keys(), "Archive and Git source file inventories differ")
-    for relative in archive_files:
-        require(digest(archive_files[relative]) == digest(git_files[relative]), f"Archive/Git content mismatch: {relative}")
-    print(f"OpenCode archive, Git revision, and {len(archive_files)} source files: OK")
+    entries = compare_source_trees(archive_tree, git_tree)
+    print(f"OpenCode archive, Git revision, and {entries} source entries: OK")
 
 
 def patched(root: Path) -> None:

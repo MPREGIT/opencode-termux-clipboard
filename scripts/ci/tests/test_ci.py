@@ -309,6 +309,98 @@ class TestPayloads(unittest.TestCase):
                 artifacts.validate_tar_bundle(archive, external, lambda path: None)
 
 
+class TestSourceSymlinks(unittest.TestCase):
+    def make_pair(self, root: Path) -> tuple[Path, Path]:
+        archive = root / "archive"
+        git = root / "git"
+        for tree in (archive, git):
+            favicon = tree / "packages/ui/src/assets/favicon"
+            favicon.mkdir(parents=True)
+            (favicon / "web-app-manifest-192x192.png").write_bytes(b"192")
+            (favicon / "web-app-manifest-512x512.png").write_bytes(b"512")
+            (tree / "services/site/public").mkdir(parents=True)
+            (tree / "packages/app/public").mkdir(parents=True)
+            (tree / "empty-directory").mkdir()
+            (tree / "services/site/public/web-app-manifest-192x192.png").symlink_to(
+                "../../../packages/ui/src/assets/favicon/web-app-manifest-192x192.png"
+            )
+            (tree / "services/site/public/web-app-manifest-512x512.png").symlink_to(
+                "../../../packages/ui/src/assets/favicon/web-app-manifest-512x512.png"
+            )
+            (tree / "packages/app/public/web-app-manifest-192x192.png").symlink_to(
+                "../../ui/src/assets/favicon/web-app-manifest-192x192.png"
+            )
+        return archive, git
+
+    def test_known_favicon_and_valid_relative_symlinks_match(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, git = self.make_pair(Path(temporary))
+            for tree in (archive, git):
+                (tree / "docs").mkdir()
+                (tree / "docs/alias").symlink_to("../empty-directory")
+            entries = build.compare_source_trees(archive, git)
+            self.assertGreater(entries, 0)
+            symlinks = build.walk_files(archive)
+            self.assertEqual(
+                symlinks["services/site/public/web-app-manifest-192x192.png"],
+                ("symlink", "../../../packages/ui/src/assets/favicon/web-app-manifest-192x192.png"),
+            )
+            self.assertEqual(symlinks["docs/alias"], ("symlink", "../empty-directory"))
+
+    def test_absolute_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, _ = self.make_pair(Path(temporary))
+            (archive / "absolute").symlink_to("/etc/passwd")
+            with self.assertRaises(SystemExit):
+                build.walk_files(archive)
+
+    def test_symlink_escaping_source_root_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, _ = self.make_pair(Path(temporary))
+            (archive / "services/site/public/escape").symlink_to("../../../../../../etc/passwd")
+            with self.assertRaises(SystemExit):
+                build.walk_files(archive)
+
+    def test_unexpected_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, git = self.make_pair(Path(temporary))
+            (archive / "services/site/public/unexpected.png").symlink_to(
+                "../../../packages/ui/src/assets/favicon/web-app-manifest-192x192.png"
+            )
+            with self.assertRaises(SystemExit):
+                build.compare_source_trees(archive, git)
+
+    def test_symlink_target_mismatch_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, git = self.make_pair(Path(temporary))
+            for tree in (archive, git):
+                (tree / "docs").mkdir()
+            (archive / "docs/alias").symlink_to("../packages/ui/src/assets/favicon/web-app-manifest-192x192.png")
+            (git / "docs/alias").symlink_to("../packages/ui/src/assets/favicon/web-app-manifest-512x512.png")
+            with self.assertRaises(SystemExit):
+                build.compare_source_trees(archive, git)
+
+    def test_regular_file_content_and_directory_inventory_are_enforced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, git = self.make_pair(Path(temporary))
+            build.compare_source_trees(archive, git)
+            (git / "packages/ui/src/assets/favicon/web-app-manifest-192x192.png").write_bytes(b"changed")
+            with self.assertRaises(SystemExit):
+                build.compare_source_trees(archive, git)
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, git = self.make_pair(Path(temporary))
+            (git / "empty-directory").rmdir()
+            with self.assertRaises(SystemExit):
+                build.compare_source_trees(archive, git)
+
+    def test_special_source_entries_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive, _ = self.make_pair(Path(temporary))
+            os.mkfifo(archive / "fifo")
+            with self.assertRaises(SystemExit):
+                build.walk_files(archive)
+
+
 class TestChecksumsAndWorkflow(unittest.TestCase):
     def test_checksum_manifest_requires_exact_recursive_coverage(self):
         with tempfile.TemporaryDirectory() as temporary:
