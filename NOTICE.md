@@ -34,3 +34,7 @@ OpenCode 2.3.2 is used for compatibility fixtures and integration templates:
 The OpenTUI integration contract was reviewed against OpenTUI 0.8.4. OpenTUI is MIT-licensed, copyright (c) 2025 opentui. No OpenTUI implementation is vendored into this project.
 
 Bun is a runtime/test prerequisite and is not redistributed by this package. No third-party package dependencies are declared.
+
+## Build-time references
+
+The optional GitHub Actions workflow downloads the maintained Android build logic from `Spectra010s/opencode-termux` at immutable revision `583151dcd742c0c6fa092d0f6b145b33fb3d9d33`. That project is also MIT-licensed. The workflow verifies each executed script's SHA-256, then applies two reviewed lockfile-only compatibility edits to its disposable CI checkout and pins the resulting hashes. It does not modify the original external repository or vendor the external build system into this repository. No external repository content is required at runtime.

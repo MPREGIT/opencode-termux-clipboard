@@ -46,6 +46,20 @@ async function cli(command: string, root: string) {
   return { code, stdout, stderr }
 }
 
+function finalBunSummary(output: string) {
+  const ran = [...output.matchAll(/^Ran (\d+) tests? across (\d+) files?.*$/gm)].at(-1)
+  const before = output.slice(0, ran?.index ?? 0)
+  const last = (pattern: RegExp) => Number([...before.matchAll(pattern)].at(-1)?.[1])
+  return {
+    pass: last(/^\s*(\d+) pass\s*$/gm),
+    fail: last(/^\s*(\d+) fail\s*$/gm),
+    assertions: last(/^\s*(\d+) expect\(\) calls\s*$/gm),
+    tests: Number(ran?.[1]),
+    files: Number(ran?.[2]),
+    rawSummary: ran?.[0],
+  }
+}
+
 test("apply is deterministic and idempotent, check works, and rollback restores pristine source", async () => {
   const first = await makeSource()
   const second = await makeSource()
@@ -156,7 +170,8 @@ test("patched OpenCode adapter passes all extracted and non-Termux compatibility
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ])
-  expect(stdout + stderr).toContain("19 pass")
-  expect(stdout + stderr).toContain("0 fail")
+  const { rawSummary, ...counts } = finalBunSummary(stdout + stderr)
+  expect(counts).toEqual({ pass: 19, fail: 0, assertions: 44, tests: 19, files: 1 })
+  expect(rawSummary).toContain("Ran 19 tests across 1 file")
   expect(code).toBe(0)
 }, 30_000)

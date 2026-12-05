@@ -72,6 +72,7 @@ The OpenCode adapter supplies the Termux writer only when this check passes. Its
 │   └── fixtures/opencode-2.3.2/            # minimal pristine fixture
 ├── docs/
 │   ├── ARCHITECTURE.md
+│   ├── BUILD.md
 │   └── RECOVERY.md
 ├── README.md
 ├── LICENSE
@@ -171,6 +172,8 @@ A second `apply` returns `applied` without rewriting files.
 This repository modifies a supported **source checkout**. It does not provide a prebuilt Android executable, an Android build toolchain, or a binary installer. Source compatibility and adapter tests are validated; the following compilation/packaging procedure is derived from the pinned maintained workflow but was **not built during this documentation revision**.
 
 The required external build dependency is the `Spectra010s/opencode-termux` native Android workflow. It is needed only while compiling/packaging OpenCode. The independent clipboard implementation has no runtime dependency on that repository.
+
+For a GitHub-hosted pinned-source candidate build, use [the GitHub Actions candidate-build guide](docs/BUILD.md). The repository's `build-android.yml` workflow applies this independent patch before using the reviewed build logic, runs both test suites, inspects the actual native artifacts, and uploads only an unsigned candidate. It fixes the runner series and NDK/Rust versions but does not claim bit-for-bit reproducible output. The manual Linux x86_64 procedure below remains available as an alternative.
 
 #### 1. Obtain and verify the exact OpenCode source
 
@@ -383,11 +386,19 @@ bun test
 Focused suites:
 
 ```bash
+bun test ./test/clipboard-termux.test.ts ./test/patch-opencode.test.ts
 bun test test/clipboard-termux.test.ts
 bun test test/patch-opencode.test.ts
 ```
 
-The integration suite creates temporary OpenCode fixtures and invokes the real patcher. It also runs the complete extracted adapter test template, including a non-Termux compatibility test, against an isolated OpenTUI stub.
+Workflow and artifact-validator checks use only Python's standard library:
+
+```bash
+python3 -B -m unittest discover -s scripts/ci/tests -v
+python3 -B scripts/ci/validate-build.py config .github/workflows/build-android.yml "$(command -v bun)"
+```
+
+The integration suite creates temporary OpenCode fixtures and invokes the real patcher. It also runs the complete extracted adapter test template, including a non-Termux compatibility test, against an isolated OpenTUI stub. The CI runner selects the two independent files explicitly so downloaded source trees cannot affect discovery, and parses the final summary from each Bun process.
 
 Test counts are reported without nesting inflation:
 

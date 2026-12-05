@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "openCode": {
+    "version": "2.3.2",
+    "commit": "c0ad18b402eb2827fc1ee71c171b1177b3fc02d1",
+    "archiveSha256": "cb6486bf0e8a5fb49b5367beca7685e45f311bfe2a38b2ad15c6a3e3bdcf8bc9",
+    "pristineAdapterSha256": "10940dac3f0983f46078406fe21ba9f01dc054e64ebc059d3151ab19717e3039",
+    "patchedAdapterSha256": "8c0256e0b3cc763df3be62c7f076866402e097869cc8ba15477d8f2119f888f9",
+    "coreSha256": "19d7d83349253cdf6d07bcf9ed29c31f00aa1862d10270949c2cd8254d25be5a",
+    "testTemplateSha256": "e84c5590ef2bbc1b96f6621bbf729132cc9abcedfb54cafd1bac282a574bd925"
+  },
+  "buildSystem": {
+    "repository": "https://github.com/Spectra010s/opencode-termux.git",
+    "commit": "583151dcd742c0c6fa092d0f6b145b33fb3d9d33",
+    "scriptSha256": {
+      "tools/gen-packages-index.py": "33635981f4542cf5b599804e03e1f82a078fbd1374f671db1b5eb94f8ff9b56e",
+      "tools/ocver.py": "129fcf8742c73b727f6afb3ab92ec44f1643d5d21a25213285e297c184c547a0",
+      "tools/patch-fff-android.py": "428fe183aaaafacf98ad8b8afdff5955c1c54e6a8a3010781c179b57ae66bffa",
+      "tools/patch-opencode-bundle.py": "02e268f4346923eca697484cc863c480d27d8f7b80e160c85a07fd2251efb6ad",
+      "tools/patch-opencode-source.py": "87bf201edb332f48e0ccb6a443160c55eba0f0550e2bbd27cfb55d04991f9ec3",
+      "tools/patch-opentui-android.py": "8ca05655564c7783f532d3b0700a279c7246c0c2904564dda59765c9ad988a2c",
+      "tools/patch-opentui-ffi.py": "830a86796fb8afcb4583c0d405285e6ba273d202283404c6a3df140ea4b2f0d4",
+      "tools/patch-opentui-loader.py": "21397edd45b79635f40aec20b0a351c69d21eb1ca2b5dae55ea5da700748fdf3",
+      "tools/remap-binary-prefix.py": "8468f66a60e3e7c4aa395484e0eed9e42afe95d6fb5b96d2122e20cfacba3065",
+      "tools/supply-chain-lock.json": "dab217eb9ebfa7313ee8519f33c42c8fa5aa05a303cb6f7b55ce102c04271acc",
+      "tools/transplant/swap_tui.py": "75efe5e9c65a05a5039c4d54643a2c37c3a7f9bff8f8565d5d26aada54262066",
+      "scripts/ci/build-opencode-bundle.sh": "c741b937829d10dded4ce09c84e6f868b16355b5254a61455170ce9bd502bf65",
+      "scripts/ci/build-rust-pty-android.sh": "52113fac5d9fca50c7769c8d3888cff2298171ae7620f842afbaa320795f28df",
+      "scripts/ci/package-release-bundle.sh": "e726b2631824a112090b5b7bad063006f5f1281532145b1666eb1918c025d234",
+      "scripts/ci/write-flat-apt-release.py": "73bcaabbd57ece7783fd7b9f6e7bf0a0bdc029d6817bf7c75c60857527131474",
+      "scripts/materialize-bundle.sh": "a3676570e7c6d2f7e21c8dc49fe1f63aaae3836ab306d7d18893eab1df440b24"
+    },
+    "patchedScriptSha256": {
+      "scripts/ci/build-opencode-bundle.sh": "92dc30ca5a00a28f809865601641187caf12d45e62397a0cbc97402dd7657606",
+      "scripts/ci/build-rust-pty-android.sh": "0d256b7be82c64671f3d0048a735a256aef4c17cfdfa09ff6b4fd98eca1d530c"
+    }
+  },
+  "openTui": {
+    "version": "0.8.4",
+    "commit": "d4a2af24ba50636da5f222367f91746a1bf89644",
+    "zigVersion": "0.17.0",
+    "zigArchiveSha256": "1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026",
+    "prepareScriptSha256": "74bcfc9f7887d86c4e59efb71604fe97fee545dc8f7be4d5e594bd2c2449c327"
+  },
+  "hostBun": {
+    "version": "1.4.4",
+    "archiveSha256": "bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c"
+  },
+  "toolchain": {
+    "runner": "ubuntu-24.04",
+    "ndkVersion": "27.3.13750724",
+    "rustVersion": "1.85.0"
+  },
+  "bunPty": {
+    "version": "0.4.11",
+    "commit": "a582ae17cc6c41cb890b142c48669936541339c7",
+    "portablePtyVersion": "0.9.0"
+  },
+  "tests": {
+    "independent": {
+      "pass": 24,
+      "fail": 0,
+      "assertions": 75,
+      "files": 2
+    },
+    "adapter": {
+      "pass": 19,
+      "fail": 0,
+      "assertions": 44,
+      "files": 1
+    }
+  },
+  "artifact": {
+    "version": "2.3.2-1",
+    "deb": "opencode_2.3.2-1_aarch64.deb",
+    "tarball": "opencode-2.3.2-android-aarch64-bundle.tar.gz",
+    "uploadName": "opencode-2.3.2-android-aarch64-clipboard-candidate",
+    "retentionDays": 14
+  }
+}

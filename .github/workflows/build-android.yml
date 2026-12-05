@@ -1,0 +1,308 @@
+name: Build unsigned Android clipboard candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OPENCODE_VERSION: "2.3.2"
+  OPENCODE_COMMIT: "c0ad18b402eb2827fc1ee71c171b1177b3fc02d1"
+  EXTERNAL_COMMIT: "583151dcd742c0c6fa092d0f6b145b33fb3d9d33"
+  OPENTUI_COMMIT: "d4a2af24ba50636da5f222367f91746a1bf89644"
+  BUN_VERSION: "1.4.4"
+  ZIG_VERSION: "0.17.0"
+  ANDROID_API: 28
+  ANDROID_NDK_VERSION: "27.3.13750724"
+  RUST_VERSION: "1.85.0"
+  BUN_PTY_COMMIT: "a582ae17cc6c41cb890b142c48669936541339c7"
+  OPENCODE_INSTALL_DIR: "@TERMUX_PREFIX@/lib/opencode"
+
+jobs:
+  build-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out the independent project without credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install hash-verified host Bun
+        run: |
+          set -euo pipefail
+          mkdir -p work/host-bun
+          curl -fsSL --retry 3 -o work/host-bun.zip \
+            "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
+          EXPECTED=$(python3 -c 'import json; print(json.load(open("scripts/build-pins.json"))["hostBun"]["archiveSha256"])')
+          printf '%s  %s\n' "$EXPECTED" work/host-bun.zip | sha256sum -c -
+          unzip -oq work/host-bun.zip -d work/host-bun
+          HOST_BUN="$PWD/work/host-bun/bun-linux-x64/bun"
+          test -x "$HOST_BUN"
+          test "$("$HOST_BUN" --version)" = "$BUN_VERSION"
+          echo "HOST_BUN=$HOST_BUN" >> "$GITHUB_ENV"
+          mkdir -p dist/test-logs
+
+      - name: Validate independent pins and parsed workflow policy
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/validate-build.py config .github/workflows/build-android.yml "$HOST_BUN"
+
+      - name: Fetch and verify the compatible external build system
+        run: |
+          set -euo pipefail
+          mkdir -p work/external
+          git -C work/external init -q .
+          git -C work/external remote add origin https://github.com/Spectra010s/opencode-termux.git
+          git -C work/external fetch -q --depth=1 origin "$EXTERNAL_COMMIT"
+          git -C work/external checkout -q --detach "$EXTERNAL_COMMIT"
+          test "$(git -C work/external rev-parse HEAD)" = "$EXTERNAL_COMMIT"
+          python3 scripts/ci/validate-build.py external work/external
+          echo "EXTERNAL_ROOT=$PWD/work/external" >> "$GITHUB_ENV"
+
+      - name: Harden and re-verify the disposable external build scripts
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/validate-build.py harden-external "$EXTERNAL_ROOT"
+
+      - name: Fetch OpenCode and verify archive, commit, and every source file
+        run: |
+          set -euo pipefail
+          mkdir -p "$EXTERNAL_ROOT/work/bundle/$OPENCODE_VERSION"
+          OPENCODE_SOURCE="$EXTERNAL_ROOT/work/bundle/$OPENCODE_VERSION/opencode"
+          git clone --no-checkout https://github.com/anomalyco/opencode.git "$OPENCODE_SOURCE"
+          git -C "$OPENCODE_SOURCE" fetch -q --depth=1 origin "$OPENCODE_COMMIT"
+          git -C "$OPENCODE_SOURCE" checkout -q --detach "$OPENCODE_COMMIT"
+          curl -fsSL --retry 3 -o work/opencode.tar.gz \
+            "https://codeload.github.com/anomalyco/opencode/tar.gz/$OPENCODE_COMMIT"
+          mkdir -p work/opencode-archive
+          tar -xzf work/opencode.tar.gz -C work/opencode-archive --strip-components=1
+          python3 scripts/ci/validate-build.py source work/opencode.tar.gz work/opencode-archive "$OPENCODE_SOURCE"
+          echo "OPENCODE_SOURCE=$OPENCODE_SOURCE" >> "$GITHUB_ENV"
+
+      - name: Apply the independent clipboard patch twice and verify idempotence
+        run: |
+          set -euo pipefail
+          "$HOST_BUN" run scripts/patch-opencode.ts check "$OPENCODE_SOURCE"
+          "$HOST_BUN" run scripts/patch-opencode.ts apply "$OPENCODE_SOURCE"
+          "$HOST_BUN" run scripts/patch-opencode.ts apply "$OPENCODE_SOURCE"
+          "$HOST_BUN" run scripts/patch-opencode.ts check "$OPENCODE_SOURCE"
+          python3 scripts/ci/validate-build.py patched "$OPENCODE_SOURCE"
+
+      - name: Run only the independent test files
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/run-bun-tests.py \
+            --suite independent \
+            --bun "$HOST_BUN" \
+            --cwd "$GITHUB_WORKSPACE" \
+            --log "$GITHUB_WORKSPACE/dist/test-logs/independent.log" \
+            --output "$GITHUB_WORKSPACE/work/independent-test-result.json"
+
+      - name: Fetch and verify OpenTUI
+        run: |
+          set -euo pipefail
+          cd "$EXTERNAL_ROOT"
+          mkdir -p work/opentui
+          git -C work/opentui init -q .
+          git -C work/opentui remote add origin https://github.com/anomalyco/opentui.git
+          git -C work/opentui fetch -q --depth=1 origin "$OPENTUI_COMMIT"
+          git -C work/opentui checkout -q --detach "$OPENTUI_COMMIT"
+          python3 "$GITHUB_WORKSPACE/scripts/ci/validate-build.py" opentui work/opentui
+
+      - name: Install hash-verified Zig
+        run: |
+          set -euo pipefail
+          URL="https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          EXPECTED=$(python3 -c 'import json; print(json.load(open("scripts/build-pins.json"))["openTui"]["zigArchiveSha256"])')
+          curl -fsSL --retry 3 -o work/zig.tar.xz "$URL"
+          printf '%s  %s\n' "$EXPECTED" work/zig.tar.xz | sha256sum -c -
+          tar -xJf work/zig.tar.xz -C work
+          ZIG_BIN="$PWD/work/zig-x86_64-linux-$ZIG_VERSION/zig"
+          test "$("$ZIG_BIN" version)" = "$ZIG_VERSION"
+          echo "$PWD/work/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+          echo "ZIG_BIN=$ZIG_BIN" >> "$GITHUB_ENV"
+
+      - name: Verify locked native toolchain metadata
+        run: |
+          set -euo pipefail
+          cd "$EXTERNAL_ROOT"
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          lock = json.load(open("tools/supply-chain-lock.json"))
+          bind = json.load(open("tools/transplant/config/bun-bind.json"))
+          oc = lock["opencode"][os.environ["OPENCODE_VERSION"]]
+          ot = lock["opentui"][oc["opentui_version"]]
+          bun_version = oc["bun_version"]
+          bun = lock["android_bun"][bun_version]
+          assert oc["commit"] == os.environ["OPENCODE_COMMIT"]
+          assert oc["opentui_version"] == "0.8.4"
+          assert ot["commit"] == os.environ["OPENTUI_COMMIT"]
+          assert ot["zig_version"] == os.environ["ZIG_VERSION"]
+          assert bun_version == os.environ["BUN_VERSION"]
+          assert lock["bun_pty"]["commit"] == os.environ["BUN_PTY_COMMIT"]
+          head = subprocess.check_output(["git", "-C", "work/opentui", "rev-parse", "HEAD"], text=True).strip()
+          assert head == ot["commit"], (head, ot["commit"])
+          assert bind["target"] == bun_version, (bind["target"], bun_version)
+          assert bind["archive_sha256"] == bun["archive_sha256"]
+          assert bind["elf_sha256"] == bun["elf_sha256"]
+          PY
+
+      - name: Apply OpenTUI Android hardening and build the Bionic library
+        run: |
+          set -euo pipefail
+          cd "$EXTERNAL_ROOT"
+          python3 tools/patch-opentui-android.py work/opentui
+          git -C work/opentui diff --check
+          NDK_RESOLVED="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
+          test -d "$NDK_RESOLVED"
+          test -d "$NDK_RESOLVED/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          grep -Fqx "Pkg.Revision = $ANDROID_NDK_VERSION" "$NDK_RESOLVED/source.properties"
+          echo "NDK=$NDK_RESOLVED" >> "$GITHUB_ENV"
+          SYSROOT="$NDK_RESOLVED/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          LIBDIR="$SYSROOT/usr/lib/aarch64-linux-android/$ANDROID_API"
+          test -d "$LIBDIR"
+          LLVM_STRIP="$NDK_RESOLVED/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          test -x "$LLVM_STRIP"
+          echo "LLVM_STRIP=$LLVM_STRIP" >> "$GITHUB_ENV"
+          mkdir -p work artifacts/transplant/opentui-bionic
+          {
+            echo "include_dir=$SYSROOT/usr/include/aarch64-linux-android"
+            echo "sys_include_dir=$SYSROOT/usr/include"
+            echo "crt_dir=$LIBDIR"
+            echo "msvc_lib_dir="
+            echo "kernel32_lib_dir="
+            echo "gcc_dir=$LIBDIR"
+            echo "darwin_sdk_dir="
+          } > work/android-libc.txt
+          sh work/opentui/packages/native/scripts/prepare-zig-deps.sh
+          (
+            cd work/opentui/packages/native
+            OPENTUI_C_REMAP="-ffile-prefix-map=$EXTERNAL_ROOT=/usr/src -D__ANDROID_MIN_SDK_VERSION__=$ANDROID_API -D__ANDROID_API__=$ANDROID_API" \
+            BIONIC_ARCH_INCLUDE="$SYSROOT/usr/include/aarch64-linux-android" \
+            BIONIC_SYS_INCLUDE="$SYSROOT/usr/include" \
+            BIONIC_LIB_DIR="$LIBDIR" \
+              zig build -Dlibrary-target=aarch64-linux-android.$ANDROID_API \
+                -Doptimize=ReleaseSafe --libc "$EXTERNAL_ROOT/work/android-libc.txt"
+          )
+          SO="work/opentui/packages/native/lib/aarch64-linux-android.$ANDROID_API/libopentui.so"
+          test -f "$SO"
+          python3 tools/remap-binary-prefix.py "$SO" "$EXTERNAL_ROOT" /usr/src
+          cp "$SO" artifacts/transplant/opentui-bionic/libopentui.so
+
+      - name: Verify the Bionic OpenTUI library
+        run: |
+          set -euo pipefail
+          cd "$EXTERNAL_ROOT"
+          SO=artifacts/transplant/opentui-bionic/libopentui.so
+          file "$SO" | grep -q 'ARM aarch64'
+          readelf -d "$SO" > work/opentui-needed.txt
+          grep -Eq 'NEEDED.*\[libc\.so\]' work/opentui-needed.txt
+          if grep -q 'libc.so.6' work/opentui-needed.txt; then
+            echo "glibc dependency found in Bionic library" >&2
+            exit 1
+          fi
+          if readelf -Ws "$SO" | grep -E 'UND[[:space:]]+pthread_tryjoin_np' >/dev/null; then
+            echo "glibc-only pthread_tryjoin_np import found in Bionic library" >&2
+            exit 1
+          fi
+          python3 -c 'import sys; sys.path.insert(0,"tools/transplant"); from swap_tui import has_ffi_guard; assert has_ffi_guard(open(sys.argv[1],"rb").read())' "$SO"
+          if grep -aFq "$EXTERNAL_ROOT" "$SO"; then
+            echo "build workspace path leaked into library" >&2
+            exit 1
+          fi
+
+      - name: Install the pinned Rust toolchain and Android target
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$RUST_VERSION" rustc --version
+          RUSTUP_TOOLCHAIN="$RUST_VERSION" rustup target list --installed | grep -qx aarch64-linux-android
+
+      - name: Fetch and verify bun-pty at the immutable commit
+        run: |
+          set -euo pipefail
+          cd "$EXTERNAL_ROOT"
+          mkdir -p work/bun-pty
+          git -C work/bun-pty init -q .
+          git -C work/bun-pty remote add origin https://github.com/sursaone/bun-pty.git
+          git -C work/bun-pty fetch -q --depth=1 origin "$BUN_PTY_COMMIT"
+          git -C work/bun-pty checkout -q --detach "$BUN_PTY_COMMIT"
+          python3 "$GITHUB_WORKSPACE/scripts/ci/validate-build.py" bunpty work/bun-pty
+
+      - name: Build the Android runtime bundle once
+        run: |
+          set -euo pipefail
+          cd "$EXTERNAL_ROOT"
+          test "$OPENCODE_INSTALL_DIR" = "@TERMUX_PREFIX@/lib/opencode"
+          OPENCODE_INSTALL_DIR="$OPENCODE_INSTALL_DIR" \
+          BUN_PTY_REF="$BUN_PTY_COMMIT" \
+          RUSTUP_TOOLCHAIN="$RUST_VERSION" \
+          ANDROID_API="$ANDROID_API" \
+            bash scripts/ci/build-opencode-bundle.sh
+          python3 "$GITHUB_WORKSPACE/scripts/ci/validate-build.py" patched "$OPENCODE_SOURCE"
+          python3 "$GITHUB_WORKSPACE/scripts/ci/validate-build.py" bunpty work/bun-pty
+          python3 - "$OPENCODE_VERSION" <<'PY'
+          import json
+          import os
+          report = json.load(open(f"artifacts/bundle/{os.environ['OPENCODE_VERSION']}/report.json"))
+          assert report["install_dir"] == "@TERMUX_PREFIX@/lib/opencode", report["install_dir"]
+          PY
+          grep -R -l -F 'the OSC 52 fallback could not be verified' artifacts/bundle/$OPENCODE_VERSION/lib
+          grep -R -l -F 'termux-clipboard-set' artifacts/bundle/$OPENCODE_VERSION/lib
+
+      - name: Run the actual patched OpenCode adapter tests
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/run-bun-tests.py \
+            --suite adapter \
+            --bun "$HOST_BUN" \
+            --cwd "$OPENCODE_SOURCE/packages/tui" \
+            --log "$GITHUB_WORKSPACE/dist/test-logs/adapter.log" \
+            --output "$GITHUB_WORKSPACE/work/adapter-test-result.json"
+          python3 scripts/ci/validate-build.py patched "$OPENCODE_SOURCE"
+
+      - name: Stage the unsigned candidate
+        run: |
+          set -euo pipefail
+          cd "$EXTERNAL_ROOT"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          bash scripts/ci/package-release-bundle.sh \
+            "artifacts/bundle/$OPENCODE_VERSION" "$OPENCODE_VERSION" "$GITHUB_WORKSPACE/dist" 1
+          cp "artifacts/bundle/$OPENCODE_VERSION/report.json" "$GITHUB_WORKSPACE/dist/report.json"
+          cp tools/supply-chain-lock.json "$GITHUB_WORKSPACE/dist/supply-chain-lock.json"
+          python3 tools/gen-packages-index.py "$GITHUB_WORKSPACE/dist/Packages.gz" "$GITHUB_WORKSPACE/dist"
+          gzip -dc "$GITHUB_WORKSPACE/dist/Packages.gz" | grep -q '^Package: opencode$'
+          python3 scripts/ci/write-flat-apt-release.py "$GITHUB_WORKSPACE/dist"
+
+      - name: Write the independent build report and SHA256SUMS
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/write-build-report.py \
+            --dist "$GITHUB_WORKSPACE/dist" \
+            --test-result "$GITHUB_WORKSPACE/work/independent-test-result.json" \
+            --test-result "$GITHUB_WORKSPACE/work/adapter-test-result.json" \
+            --external-root "$EXTERNAL_ROOT" \
+            --ndk "$NDK" \
+            --zig "$ZIG_BIN" \
+            --bun "$HOST_BUN"
+
+      - name: Verify the actual DEB and TAR payloads and complete checksums
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/validate-artifacts.py \
+            --dist "$GITHUB_WORKSPACE/dist" \
+            --external-root "$EXTERNAL_ROOT"
+
+      - name: Upload the unsigned Android candidate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: opencode-2.3.2-android-aarch64-clipboard-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
